@@ -10,6 +10,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+/* additional include for point 1c */
+#include <functional>
+#include <thread>
+#include "ros2_kdl_action_interface/action/ros2kdl.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
+// #include "rclcpp_components/register_node_macro.hpp"
+// #include "action_tutorials_cpp/visibility_control.h" // for Windows but lo possiamo levare
 
 #include "std_msgs/msg/float64_multi_array.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
@@ -25,29 +32,36 @@
 using namespace KDL;
 using FloatArray = std_msgs::msg::Float64MultiArray;
 using namespace std::chrono_literals;
+using namespace std::placeholders;
+
+using ExecuteLinearTrajectory = ros2_kdl_action_interface::action::Ros2kdl;
+using GoalHandleTraj = rclcpp_action::ServerGoalHandle<ExecuteLinearTrajectory>;
+
 
 class Iiwa_pub_sub : public rclcpp::Node
 {
     public:
+        //ACTION_TUTORIALS_CPP_BUILDING_DLL
         Iiwa_pub_sub()
         : Node("ros2_kdl_node"),
         node_handle_(std::shared_ptr<Iiwa_pub_sub>(this))
         {
             // declare cmd_interface parameter
-            declare_parameter("cmd_interface", "position"); 
-            declare_parameter("traj_duration", 5.0);
-            declare_parameter("acc_duration", 1.0);
-            declare_parameter("total_time", 10.0);
-            declare_parameter("trajectory_len", 500.0);
-            declare_parameter("Kp", 1.5);
-            declare_parameter("end_position", std::vector<double>{0.25, 0.0, 0.35});
+            declare_parameter("cmd_interface", "velocity_ctrl_null"); 
+
+            // declare_parameter("traj_duration", 5.0);
+            // declare_parameter("acc_duration", 1.0);
+            // declare_parameter("total_time", 2.0);
+            // declare_parameter("trajectory_len", 500.0);
+            // declare_parameter("Kp", 1.5);
+            // declare_parameter("end_position", std::vector<double>{0.25, 0.0, 0.35});
 
             get_parameter("cmd_interface", cmd_interface_);
             RCLCPP_INFO(get_logger(),"Current cmd interface is: '%s'", cmd_interface_.c_str());
 
             if (!(cmd_interface_ == "position" || cmd_interface_ == "velocity_ctrl" || cmd_interface_ == "effort" || cmd_interface_ == "velocity_ctrl_null"))
             {
-                RCLCPP_ERROR(get_logger(),"Selected cmd interface is not valid! Use 'position', 'velocity_ctrl', 'effort', 'velocity_ctrl_null' instead..."); return;
+                RCLCPP_ERROR(get_logger(),"Selected cmd interface is not valid! Use 'position', 'velocity_ctrl', 'effort' or 'velocity_ctrl_null' instead..."); return;
             }
 
             // declare traj_type parameter (linear, circular)
@@ -68,80 +82,8 @@ class Iiwa_pub_sub : public rclcpp::Node
                 RCLCPP_INFO(get_logger(),"Selected s type is not valid!"); return;
             }
 
-            // declare traj_type parameter
-            get_parameter("traj_duration", traj_duration);
-            RCLCPP_INFO(get_logger(),"Current trajectory duration is: '%f'", traj_duration);
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // declare  parameter 
-            get_parameter("acc_duration", acc_duration);
-            RCLCPP_INFO(get_logger(),"Current acceleration duration is: '%f'", acc_duration);
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // declare traj_type parameter 
-            get_parameter("total_time", total_time);
-            RCLCPP_INFO(get_logger(),"Current total time is: '%f'", total_time);
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // declare traj_type parameter
-            get_parameter("trajectory_len", trajectory_len);
-            RCLCPP_INFO(get_logger(),"Current trajectory length is: '%f'", trajectory_len);
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // declare traj_type parameter
-            get_parameter("Kp", Kp);
-            RCLCPP_INFO(get_logger(),"Current Kp is: '%f'", Kp);
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // declare traj_type parameter
-            get_parameter("end_position", end_position);
-            RCLCPP_INFO(get_logger(),"Current end_position is:");
-            for(int i=0; i<3; i++){
-                RCLCPP_INFO(get_logger(),"1: %f", end_position[i]);
-            }
-            // if (!(traj_type_ == "linear" || traj_trajectorytype_ == "circular"))
-            // {
-            //     RCLCPP_INFO(get_logger(),"Selected traj type is not valid!"); return;
-            // }
-
-            // double end_pos_x = end_position[0];
-            // double end_pos_y = end_position[1];
-            // double end_pos_z = end_position[2];
-
-            // RCLCPP_INFO(get_logger(),"Current cmd interface is: '%s'", cmd_interface_.c_str());
-            // RCLCPP_INFO(get_logger(),
-            //             "Loaded parameters:\n"
-            //             "  traj_duration: %.2f\n"
-            //             "  acc_duration: %.2f\n"
-            //             "  total_time: %.2f\n"
-            //             "  trajectory_len: %f\n"
-            //             "  Kp: %.2f\n"
-            //             "  end_position: [%.3f, %.3f, %.3f]",
-            //                 traj_duration,
-            //                 acc_duration,
-            //                 total_time,
-            //                 trajectory_len,
-            //                 Kp,
-            //                 end_pos_x,
-            //                 end_pos_y,
-            //                 end_pos_z);
-
-            iteration_ = 0; t_ = 0;
+            iteration_ = 0; 
+            t_ = 0;
             joint_state_available_ = false; 
 
             // retrieve robot_description param
@@ -172,11 +114,14 @@ class Iiwa_pub_sub : public rclcpp::Node
             joint_velocities_.resize(nj); 
             joint_positions_cmd_.resize(nj); 
             joint_velocities_cmd_.resize(nj); 
-            joint_efforts_cmd_.resize(nj); joint_efforts_cmd_.data.setZero();
+            joint_efforts_cmd_.resize(nj); 
+            joint_efforts_cmd_.data.setZero();
 
             // Subscriber to jnt states
             jointSubscriber_ = this->create_subscription<sensor_msgs::msg::JointState>(
-                "/joint_states", 10, std::bind(&Iiwa_pub_sub::joint_state_subscriber, this, std::placeholders::_1));
+                "/joint_states", 
+                10, 
+                std::bind(&Iiwa_pub_sub::joint_state_subscriber, this, std::placeholders::_1));
 
             // Wait for the joint_state topic
             while(!joint_state_available_){
@@ -201,32 +146,149 @@ class Iiwa_pub_sub : public rclcpp::Node
             // std::cout << "The inverse kinematics returned: " <<std::endl; 
             // std::cout << q.data <<std::endl;
 
-            // Initialize controller
+
+            // Create an action server
+            this->action_server_ = rclcpp_action::create_server<ExecuteLinearTrajectory>(
+                this,
+                "ros2kdl",
+                std::bind(&Iiwa_pub_sub::handle_goal, this, _1, _2),
+                std::bind(&Iiwa_pub_sub::handle_cancel, this, _1),
+                std::bind(&Iiwa_pub_sub::handle_accepted, this, _1));            
+
+            // Creating the publisher
+            if(cmd_interface_ == "position"){
+                // Create cmd publisher
+                cmdPublisher_ = this->create_publisher<FloatArray>("/iiwa_arm_controller/commands", 10);
+                // timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
+                //                             std::bind(&Iiwa_pub_sub::cmd_publisher, this));
+            
+                // Send joint position commands
+                for (long int i = 0; i < joint_positions_.data.size(); ++i) {
+                    desired_commands_[i] = joint_positions_(i);
+                }
+            }
+            else if(cmd_interface_ == "velocity_ctrl" || cmd_interface_ == "velocity_ctrl_null"){
+                // Create cmd publisher
+                cmdPublisher_ = this->create_publisher<FloatArray>("/velocity_controller/commands", 10);
+                // timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
+                //                             std::bind(&Iiwa_pub_sub::cmd_publisher, this));
+            
+                // Set joint velocity commands
+                for (long int i = 0; i < joint_velocities_.data.size(); ++i) {
+                    desired_commands_[i] = joint_velocities_(i);
+                }
+            }
+            else if(cmd_interface_ == "effort"){
+                // Create cmd publisher
+                cmdPublisher_ = this->create_publisher<FloatArray>("/effort_controller/commands", 10);
+                // timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
+                //                             std::bind(&Iiwa_pub_sub::cmd_publisher, this));
+            
+                // Set joint effort commands
+                for (long int i = 0; i < joint_efforts_cmd_.data.size(); ++i) {
+                    desired_commands_[i] = joint_efforts_cmd_(i);
+                }
+            }  
+
+            // Create msg and publish
+            std_msgs::msg::Float64MultiArray cmd_msg;
+            cmd_msg.data = desired_commands_;
+            cmdPublisher_->publish(cmd_msg);
+
+            RCLCPP_INFO(this->get_logger(), "Starting trajectory execution ...");
+        }
+
+    private:
+        rclcpp_action::Server<ExecuteLinearTrajectory>::SharedPtr action_server_;
+
+        rclcpp_action::GoalResponse handle_goal(const rclcpp_action::GoalUUID & uuid,
+                                                std::shared_ptr<const ExecuteLinearTrajectory::Goal> goal)
+        {
+            if (goal->end_position.size() < 3) {
+                RCLCPP_ERROR(get_logger(), "Parametro 'end_position' ha dimensione < 3");
+                return rclcpp_action::GoalResponse::REJECT;
+            }
+            if (goal->traj_duration <= 0.0 || goal->acc_duration < 0.0 || goal->acc_duration > goal->traj_duration/2.0) {
+                RCLCPP_ERROR(get_logger(), "Parametri tempo non validi (T=%.3f, Ta=%.3f)", goal->traj_duration, goal->acc_duration);
+                return rclcpp_action::GoalResponse::REJECT;
+            }
+
+            RCLCPP_INFO(this->get_logger(), "Received goal request with:\n"
+                                            "\ttraj_duration = %f;\n"
+                                            "\tacc_duration = %f;\n"
+                                            "\ttotal_time = %f;\n"
+                                            "\ttrajectory_len = %f;\n"
+                                            "\tKp = %f;\n"
+                                            "\tend_position = [%f, %f, %f]", 
+                                            goal->traj_duration,
+                                            goal->acc_duration,
+                                            goal->total_time,
+                                            goal->trajectory_len,
+                                            goal->kp,
+                                            goal->end_position[0],
+                                            goal->end_position[1],
+                                            goal->end_position[2]);
+
+
+            (void)uuid; 
+            return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+        }
+
+        rclcpp_action::CancelResponse handle_cancel(const std::shared_ptr<GoalHandleTraj> goal_handle)
+        {
+            RCLCPP_INFO(this->get_logger(), "Received request to cancel goal");
+            (void)goal_handle; 
+            return rclcpp_action::CancelResponse::ACCEPT;
+        }
+
+        void handle_accepted(const std::shared_ptr<GoalHandleTraj> goal_handle)
+        {
+            using namespace std::placeholders;
+            // this needs to return quickly to avoid blocking the executor, so spin up a new thread
+            std::thread{std::bind(&Iiwa_pub_sub::cmd_publisher, this, _1), goal_handle}.detach();
+        }
+
+        void cmd_publisher(const std::shared_ptr<GoalHandleTraj> goal_handle){
+            iteration_ = iteration_ + 1;
+
             KDLController controller_(*robot_);
 
-            RCLCPP_INFO(get_logger(),"Current OLD end_position is:");
-            for(int i=0; i<3; i++){
-                RCLCPP_INFO(get_logger(),"1: %f", end_position[i]);
-            }
+            RCLCPP_INFO(this->get_logger(), "Executing goal");
+
+            const auto goal = goal_handle->get_goal();
+            auto feedback = std::make_shared<ExecuteLinearTrajectory::Feedback>();
+            auto & p_err_norm = feedback->error_norm;
+            auto result = std::make_shared<ExecuteLinearTrajectory::Result>();
+
+            // Getting goals
+            this->total_time = goal->total_time;
+            this->trajectory_len = goal->trajectory_len; 
+            this->traj_duration = goal->traj_duration;
+            this->acc_duration = goal->acc_duration;
+            this->Kp = goal->kp;
+            this->end_position.resize(3);
+            this->end_position[0] = goal->end_position[0];
+            this->end_position[1] = goal->end_position[1];
+            this->end_position[2] = goal->end_position[2];
+
+            // define trajectory
+            int freq = trajectory_len / total_time;
+            double dt = 1.0 / freq;
+
+            rclcpp::Rate loop_rate(freq);
 
             // EE's trajectory initial position (just an offset)
             Eigen::Vector3d init_position(Eigen::Vector3d(init_cart_pose_.p.data) - Eigen::Vector3d(0,0,0.1));
 
-            // EE's trajectory end position (just opposite y)
+            // EE's trajectory end position (just opposite y). Taken by yaml file
             Eigen::Vector3d end_position_; 
-            end_position_ << end_position[0], end_position[1], end_position[2];
-
-            RCLCPP_INFO(get_logger(),"Current NEW end_position is:");
-            for(int i=0; i<3; i++){
-                RCLCPP_INFO(get_logger(),"1: %f", end_position_[i]);
-            }
+            end_position_ << goal->end_position[0], -goal->end_position[1], goal->end_position[2];
 
             // Plan trajectory
-            double traj_duration = 1.5, acc_duration = 0.5, traj_radius = 0.15;
-
+            double traj_radius = 0.15;
             // Retrieve the first trajectory point
             if(traj_type_ == "linear"){
-                planner_ = KDLPlanner(traj_duration, acc_duration, init_position, end_position_); // currently using trapezoidal velocity profile
+                planner_ = KDLPlanner(goal->traj_duration, goal->acc_duration, init_position, end_position_); // currently using trapezoidal velocity profile
                 if(s_type_ == "trapezoidal")
                 {
                     p_ = planner_.linear_traj_trapezoidal(t_);
@@ -237,7 +299,7 @@ class Iiwa_pub_sub : public rclcpp::Node
             } 
             else if(traj_type_ == "circular")
             {
-                planner_ = KDLPlanner(traj_duration, init_position, traj_radius, acc_duration);
+                planner_ = KDLPlanner(goal->traj_duration, init_position, traj_radius, goal->acc_duration);
                 if(s_type_ == "trapezoidal")
                 {
                     p_ = planner_.circular_traj_trapezoidal(t_);
@@ -246,93 +308,18 @@ class Iiwa_pub_sub : public rclcpp::Node
                     p_ = planner_.circular_traj_cubic(t_);
                 }
             }
-            // // Retrieve the first trajectory point
-            // trajectory_point p = planner_.compute_trajectory(t);
 
-            // compute errors
-            // Eigen::Vector3d error = computeLinearError(p_.pos, Eigen::Vector3d(init_cart_pose_.p.data));
-            //std::cout << "The initial error is : " << error << std::endl;
-            
-            if(cmd_interface_ == "position"){
-                // Create cmd publisher
-                cmdPublisher_ = this->create_publisher<FloatArray>("/iiwa_arm_controller/commands", 10);
-                timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
-                                            std::bind(&Iiwa_pub_sub::cmd_publisher, this));
-            
-                // Send joint position commands
-                for (long int i = 0; i < joint_positions_.data.size(); ++i) {
-                    desired_commands_[i] = joint_positions_(i);
+            while(rclcpp::ok() && t_ < total_time){
+                // time update
+                t_+=dt;
+
+                // Check if there is a cancel request
+                if (goal_handle->is_canceling()) {
+                    result->final_error_norm = p_err_norm;
+                    goal_handle->canceled(result);
+                    RCLCPP_INFO(this->get_logger(), "Trajectory goal canceled.");
+                    return;
                 }
-            }
-            else if(cmd_interface_ == "velocity_ctrl"){
-                // Create cmd publisher
-                cmdPublisher_ = this->create_publisher<FloatArray>("/velocity_controller/commands", 10);
-                timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
-                                            std::bind(&Iiwa_pub_sub::cmd_publisher, this));
-            
-                // Set joint velocity commands
-                for (long int i = 0; i < joint_velocities_.data.size(); ++i) {
-                    desired_commands_[i] = joint_velocities_(i);
-                }
-            }
-            else if(cmd_interface_ == "effort"){
-                // Create cmd publisher
-                cmdPublisher_ = this->create_publisher<FloatArray>("/effort_controller/commands", 10);
-                timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
-                                            std::bind(&Iiwa_pub_sub::cmd_publisher, this));
-            
-                // Set joint effort commands
-                for (long int i = 0; i < joint_efforts_cmd_.data.size(); ++i) {
-                    desired_commands_[i] = joint_efforts_cmd_(i);
-                }
-            }
-            
-            else if(cmd_interface_ == "velocity_ctrl_null"){
-                // Create cmd publisher
-                cmdPublisher_ = this->create_publisher<FloatArray>("/velocity_controller/commands", 10);
-                timer_ = this->create_wall_timer(std::chrono::milliseconds(100), 
-                                            std::bind(&Iiwa_pub_sub::cmd_publisher, this));
-            
-                // Set joint velocity commands
-                for (long int i = 0; i < joint_velocities_.data.size(); ++i) {
-                    desired_commands_[i] = joint_velocities_(i);
-                }
-            }
-
-            // Create msg and publish
-            std_msgs::msg::Float64MultiArray cmd_msg;
-            cmd_msg.data = desired_commands_;
-            cmdPublisher_->publish(cmd_msg);
-
-            RCLCPP_INFO(this->get_logger(), "Starting trajectory execution ...");
-
-        }
-
-    private:
-
-        void cmd_publisher(){
-
-            KDLController controller_(*robot_);
-            iteration_ = iteration_ + 1;
-
-            // define trajectory
-            double total_time = 1.5; // 
-            int trajectory_len = 150; // 
-            int loop_rate = trajectory_len / total_time;
-            double dt = 1.0 / loop_rate;
-            int Kp = 5;
-            t_+=dt;
-
-            if (t_ < total_time){
-
-                // Set endpoint twist
-                // double t = iteration_;
-                // joint_velocities_.data[2] = 2 * 0.3 * cos(2 * M_PI * t / trajectory_len);
-                // joint_velocities_.data[3] = -0.3 * sin(2 * M_PI * t / trajectory_len);
-
-                // Integrate joint velocities
-                // joint_positions_.data += joint_velocities_.data * dt;
-
                 // Retrieve the trajectory point based on the trajectory type
                 if(traj_type_ == "linear"){
                     if(s_type_ == "trapezoidal")
@@ -358,16 +345,21 @@ class Iiwa_pub_sub : public rclcpp::Node
                 KDL::Frame cartpos = robot_->getEEFrame();           
 
                 // Compute desired Frame
-                KDL::Frame desFrame; desFrame.M = cartpos.M; desFrame.p = toKDL(p_.pos); 
+                KDL::Frame desFrame; 
+                desFrame.M = cartpos.M; 
+                desFrame.p = toKDL(p_.pos); 
 
                 // compute errors
                 Eigen::Vector3d error = computeLinearError(p_.pos, Eigen::Vector3d(cartpos.p.data));
                 Eigen::Vector3d o_error = computeOrientationError(toEigen(init_cart_pose_.M), toEigen(cartpos.M));
-                std::cout << "The error norm is : " << error.norm() << std::endl;
+                p_err_norm = (double)error.norm();
+                std::cout << "||e_p("<< t_ <<")|| = " << p_err_norm << std::endl;
 
                 if(cmd_interface_ == "position"){
                     // Next Frame
-                    KDL::Frame nextFrame; nextFrame.M = cartpos.M; nextFrame.p = cartpos.p + (toKDL(p_.vel) + toKDL(Kp*error))*dt; 
+                    KDL::Frame nextFrame; 
+                    nextFrame.M = cartpos.M; 
+                    nextFrame.p = cartpos.p + (toKDL(p_.vel) + toKDL(Kp*error))*dt; 
 
                     // Compute IK
                     joint_positions_cmd_ = joint_positions_;
@@ -375,16 +367,16 @@ class Iiwa_pub_sub : public rclcpp::Node
                 }
                 else if(cmd_interface_ == "velocity_ctrl"){
                     // Compute differential IK
-                    Vector6d cartvel; cartvel << p_.vel + Kp*error, o_error;
+                    Vector6d cartvel; 
+                    cartvel << p_.vel + Kp*error, o_error;
                     joint_velocities_cmd_.data = pseudoinverse(robot_->getEEJacobian().data)*cartvel;
-                }
-
-                else if(cmd_interface_ == "velocity_ctrl_null"){
-                    // Compute differential IK
-                    joint_velocities_cmd_.data = controller_.velocity_control_null(desFrame, Kp); ;
                 }
                 else if(cmd_interface_ == "effort"){
                     joint_efforts_cmd_.data[0] = 0.1*std::sin(2*M_PI*t_/total_time);
+                }
+                else if(cmd_interface_ == "velocity_ctrl_null"){ 
+                    std::cout << "Running velocity control null." << std::endl;
+                    joint_velocities_cmd_.data = controller_.velocity_control_null(desFrame, Kp);
                 }
 
                 // Update KDLrobot structure
@@ -414,42 +406,48 @@ class Iiwa_pub_sub : public rclcpp::Node
                 cmd_msg.data = desired_commands_;
                 cmdPublisher_->publish(cmd_msg);
 
-                // std::cout << "/////////////////////////////////////////////////" <<std::endl <<std::endl;
-                // std::cout << "EE pose is: " << robot_->getEEFrame() <<std::endl;  
-                // std::cout << "Jacobian: " << robot_->getEEJacobian().data <<std::endl;
-                // std::cout << "joint_positions_: " << joint_positions_.data <<std::endl;
-                // std::cout << "joint_velocities_: " << joint_velocities_.data <<std::endl;
-                // std::cout << "iteration_: " << iteration_ <<std::endl <<std::endl;
-                // std::cout << "/////////////////////////////////////////////////" <<std::endl <<std::endl;
+                // Publish feedback
+                goal_handle->publish_feedback(feedback);
+                RCLCPP_INFO(this->get_logger(), "Publish feedback: error_norm = %f", p_err_norm);
+                loop_rate.sleep();
             }
-            else{
-                RCLCPP_INFO_ONCE(this->get_logger(), "Trajectory executed successfully ...");
-                
-                // Send joint velocity commands
-                if(cmd_interface_ == "position"){
-                    // Set joint position commands
-                    for (long int i = 0; i < joint_positions_.data.size(); ++i) {
-                        desired_commands_[i] = joint_positions_cmd_(i);
-                    }
+
+            RCLCPP_INFO_ONCE(this->get_logger(), "Trajectory executed successfully ...");
+                    
+            // Stop it
+            // Send joint velocity commands
+            if(cmd_interface_ == "position"){
+                // Set joint position commands
+                for (long int i = 0; i < joint_positions_.data.size(); ++i) {
+                    desired_commands_[i] = joint_positions_cmd_(i);
                 }
-                else if(cmd_interface_ == "velocity_ctrl" || cmd_interface_ == "velocity_ctrl_null"){
-                    // Set joint velocity commands
-                    for (long int i = 0; i < joint_velocities_.data.size(); ++i) {
-                        desired_commands_[i] = 0.0;
-                    }
-                }
-                else if(cmd_interface_ == "effort"){
-                    // Set joint effort commands
-                    for (long int i = 0; i < joint_efforts_cmd_.data.size(); ++i) {
-                        desired_commands_[i] = joint_efforts_cmd_(i);
-                    }
-                }
-                
-                // Create msg and publish
-                std_msgs::msg::Float64MultiArray cmd_msg;
-                cmd_msg.data = desired_commands_;
-                cmdPublisher_->publish(cmd_msg);
             }
+            else if(cmd_interface_ == "velocity_ctrl" || cmd_interface_ == "velocity_ctrl_null"){
+                // Set joint velocity commands
+                for (long int i = 0; i < joint_velocities_.data.size(); ++i) {
+                    desired_commands_[i] = 0.0;
+                }
+            }
+            else if(cmd_interface_ == "effort"){
+                // Set joint effort commands
+                for (long int i = 0; i < joint_efforts_cmd_.data.size(); ++i) {
+                    desired_commands_[i] = joint_efforts_cmd_(i);
+                }
+            }
+            
+            // Create msg and publish
+            std_msgs::msg::Float64MultiArray cmd_msg;
+            cmd_msg.data = desired_commands_;
+            cmdPublisher_->publish(cmd_msg);
+
+            // Check if goal is done
+            if (rclcpp::ok()) {
+                result->final_error_norm = p_err_norm;
+                goal_handle->succeed(result);
+                RCLCPP_INFO(this->get_logger(), "Goal! Trajectory executed successfully!");
+            }
+
+
         }
 
         void joint_state_subscriber(const sensor_msgs::msg::JointState& sensor_msg){
@@ -508,7 +506,8 @@ class Iiwa_pub_sub : public rclcpp::Node
         std::vector<double> end_position;
 
         KDL::Frame init_cart_pose_;
-};
+}; // end class Iiwa
+
 
  
 int main( int argc, char** argv )
